@@ -13,7 +13,28 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import memory as bm  # noqa: E402
 
-KINDS = ("用户画像", "工作偏好", "业务知识", "纠错经验", "工作流程", "时效规则")
+KINDS = (
+    "Profile",
+    "Preferences",
+    "Business knowledge",
+    "Corrections",
+    "Workflows",
+    "Time limits",
+)
+LEGACY = dict(
+    zip(
+        ("用户画像", "工作偏好", "业务知识", "纠错经验", "工作流程", "时效规则"),
+        KINDS,
+        strict=True,
+    )
+)
+
+
+def category(value):
+    value = bm.label(value)
+    return LEGACY.get(value, next((k for k in KINDS if k.casefold() == value.casefold()), value))
+
+
 require = bm.require
 
 
@@ -22,7 +43,9 @@ def today():
 
 
 def day(s):
-    require(isinstance(s, str) and date.fromisoformat(s).isoformat() == s, "日期应为 YYYY-MM-DD")
+    require(
+        isinstance(s, str) and date.fromisoformat(s).isoformat() == s, "Use YYYY-MM-DD for dates"
+    )
     return s
 
 
@@ -37,21 +60,22 @@ def prepare(raw):
         k: bm.label(raw[k], limit)
         for k, limit in {
             "project": 80,
-            "kind": 10,
+            "kind": 32,
             "title": 90,
             "body": 1200,
             "source": 200,
         }.items()
     }
-    require(p["kind"] in KINDS, "未知类别")
+    p["kind"] = category(p["kind"])
+    require(p["kind"] in KINDS, "Unknown category")
     tags = raw.get("tags", [])
-    require(isinstance(tags, list) and len(tags) <= 20, "tags 应为最多 20 项的数组")
+    require(isinstance(tags, list) and len(tags) <= 20, "Use at most 20 tags")
     p["tags"] = sorted({bm.label(t, 48) for t in tags})
     for k in ("start", "until"):
         if k in raw:
             p[k] = day(raw[k])
     if "start" in p and "until" in p:
-        require(p["start"] <= p["until"], "截止时间早于开始时间")
+        require(p["start"] <= p["until"], "End date precedes start date")
     if "replace" in raw:
         p["replace"] = bm.label(raw["replace"])
     return p
@@ -70,7 +94,10 @@ def notes(db):
     log = []
     if exists(db, "notes"):
         for nid, stamp, body in db.execute("SELECT id,stamp,payload FROM notes ORDER BY rowid"):
-            log.append({"id": nid, "created": stamp, **json.loads(body)})
+            data = json.loads(body)
+            if "kind" in data:
+                data["kind"] = category(data["kind"])
+            log.append({"id": nid, "created": stamp, **data})
     return log
 
 
@@ -81,13 +108,13 @@ def current(log, asof):
             continue
         successor = end.get(row["id"])
         status = (
-            "已停用"
+            "retired"
             if successor
-            else "未生效"
+            else "scheduled"
             if row.get("start", "") > asof
-            else "已过期"
+            else "expired"
             if row.get("until", "9999-12-31") < asof
-            else "生效中"
+            else "active"
         )
         yield {**row, "status": status, "successor": successor}
 
@@ -97,14 +124,14 @@ def plan(log, p):
     old = p.get("replace", p.get("retire"))
     previous = active.get(old)
     if old:
-        require(previous is not None, "找不到该知识或已被更新")
+        require(previous is not None, "Entry missing or already updated")
     scope = previous["project"] if old else p["project"]
     if "retire" not in p:
-        require(scope == p["project"], "请勿跨项目替换")
+        require(scope == p["project"], "Cannot replace across projects")
         if old:
             require(
                 p.get("start", "") <= today() <= p.get("until", "9999-12-31"),
-                "替换立即生效，请到生效日再替换",
+                "Replacements are immediate. Wait for the effective date.",
             )
         for row in active.values():
             if row["project"] != scope:
@@ -118,7 +145,7 @@ def plan(log, p):
                 return {
                     "status": "blocked",
                     "existing": row,
-                    "reason": "同项目已有此标题，请核对后指定 replace",
+                    "reason": "Title already exists in this project. Review before replacing.",
                 }
     token = bm.digest(["kb-v1", today(), log, p])
     return {
@@ -136,7 +163,7 @@ def save(path, raw, token=None):
         view = plan(notes(db), p)
         if token is None:
             return view
-        require(token == view.get("token"), "提案或库已变化，请重新预览")
+        require(token == view.get("token"), "Proposal or history changed. Preview again.")
         db.execute(
             "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, stamp TEXT NOT NULL, payload TEXT NOT NULL)"
         )
@@ -144,7 +171,7 @@ def save(path, raw, token=None):
             "INSERT INTO notes VALUES (?,?,?)",
             (view["id"], datetime.now(timezone.utc).isoformat(), bm.canonical(p)),
         )
-        require(notes(db)[-1]["id"] == view["id"], "未能回读")
+        require(notes(db)[-1]["id"] == view["id"], "Could not verify the saved entry")
         return {"status": "applied", "id": view["id"]}
 
 
@@ -173,18 +200,18 @@ def items(db, asof=None, project=None):
             if rid not in rules:
                 continue
             r = rules[rid]
-            conditions = " 且 ".join(f"{k}={v}" for k, v in r["when"].items())
+            conditions = " and ".join(f"{k}={v}" for k, v in r["when"].items())
             records.append(
                 {
                     "project": proj,
                     "title": decision,
                     "id": rid,
-                    "kind": "纠错经验",
+                    "kind": "Corrections",
                     "tags": sorted(set(r["when"]) | set(event["proposal"].get("tags", []))),
-                    "body": f"{conditions} → {r['result']}。{r['why']}",
-                    "source": event["proposal"].get("source", "已保存规则"),
+                    "body": f"{conditions} → {r['result']}. {r['why']}",
+                    "source": event["proposal"].get("source", "Saved rule"),
                     "created": event["created"],
-                    "status": "生效中",
+                    "status": "active",
                     "when": r["when"],
                     "result": r["result"],
                 }
@@ -201,8 +228,8 @@ def report(path, rid, event):
     event = bm.label(event)
     with bm.connection(path, True) as db:
         require(
-            any(r["id"] == rid and r["status"] == "生效中" for r in items(db)),
-            "只能反馈已生效条目",
+            any(r["id"] == rid and r["status"] == "active" for r in items(db)),
+            "Feedback requires an active entry",
         )
         db.execute(
             "CREATE TABLE IF NOT EXISTS feedback(ref TEXT,event TEXT,stamp TEXT,PRIMARY KEY(ref,event))"
@@ -246,13 +273,14 @@ def rank(row, q):
 
 
 def find(path, q="", project=None, kind=None, limit=8, include_inactive=False):
-    require(1 <= limit <= 200, "limit 范围为 1 至 200")
+    require(1 <= limit <= 200, "Limit must be between 1 and 200")
     with bm.connection(path) as db:
         rows = items(db, project=bm.label(project) if project is not None else None)
     matches = [
         (rank(r, q), r)
         for r in rows
-        if (include_inactive or r["status"] == "生效中") and (not kind or kind == r["kind"])
+        if (include_inactive or r["status"] == "active")
+        and (not kind or category(kind) == r["kind"])
     ]
     ordered = sorted(
         (x for x in matches if x[0]), key=lambda x: (-x[0], x[1]["title"], x[1]["id"])
@@ -271,7 +299,7 @@ def timeline(path, rid):
             if row.get("replace", row.get("retire")) in chain:
                 chain.add(row["id"])
         rows = [r for r in log if r["id"] in chain]
-        require(rows, "未找到知识版本，R 编号请用 memory.py history")
+        require(rows, "Unknown note ID. For R IDs use memory.py history.")
         return rows
 
 
@@ -285,7 +313,7 @@ def audit(path):
             archived += sum("when" in e["proposal"] and e["id"] not in rules for e in history)
             checks.append({"project": proj, "decision": decision, **bm.replay(rules, cases)})
         ok = db is None or db.execute("PRAGMA quick_check").fetchone() == ("ok",)
-    active = [r for r in rows if r["status"] == "生效中"]
+    active = [r for r in rows if r["status"] == "active"]
     return {
         "ok": ok and all(not c["changes"] for c in checks),
         "active": len(active),
@@ -301,22 +329,22 @@ def audit(path):
 
 
 def backup(path):
-    require(path.is_file(), "尚无个人库")
+    require(path.is_file(), "No database yet. Save an entry first.")
     out = path.parent / "backups" / datetime.now().strftime("memory-%Y%m%d-%H%M%S-%f.sqlite3")
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with bm.connection(path) as db:
-        require(db is not None, "尚无个人库")
+        require(db is not None, "No database yet. Save an entry first.")
         dest = sqlite3.connect(out)
         try:
             db.backup(dest)
         finally:
             dest.close()
-    require(audit(out)["ok"], "备份未通过回放")
+    require(audit(out)["ok"], "Backup replay failed")
     return {"backup": str(out)}
 
 
 def main():
-    parser = argparse.ArgumentParser(description="个人业务知识库")
+    parser = argparse.ArgumentParser(description="Personal business memory")
     sub = parser.add_subparsers(dest="mode", required=True)
     for op in ("overview", "backup", "export"):
         sub.add_parser(op)
@@ -330,7 +358,7 @@ def main():
     group.add_argument("--project")
     group.add_argument("--all", action="store_true")
     cmd.add_argument("--query", default="")
-    cmd.add_argument("--kind", choices=KINDS)
+    cmd.add_argument("--kind", type=category, choices=KINDS)
     cmd.add_argument("--limit", type=int, default=8)
     cmd.add_argument("--include-inactive", action="store_true")
     cmd = sub.add_parser("timeline")
@@ -358,22 +386,22 @@ def main():
 def export(path):
     from html import escape
 
-    require(path.exists(), "尚无个人库")
+    require(path.exists(), "No database yet. Save an entry first.")
     with bm.connection(path) as db:
         rows = items(db)
-    active = [r for r in rows if r["status"] == "生效中"]
+    active = [r for r in rows if r["status"] == "active"]
     cards = []
     e = escape
     for row in sorted(active, key=lambda r: (KINDS.index(r["kind"]), r["project"], r["title"])):
         proj = e(row["project"])
         kind = e(row["kind"])
-        badge = "条件规则" if "when" in row else "知识"
-        until = " · 截至 " + row["until"] if "until" in row else ""
+        badge = "Rule" if "when" in row else "Note"
+        until = " · Through " + row["until"] if "until" in row else ""
         tags = " ".join("#" + e(t) for t in row["tags"])
         cards.append(f"""<article data-project="{proj}" data-kind="{kind}">
         <div class="meta">{kind} · {proj}<span>{badge}</span></div>
         <h2>{e(row["title"])}</h2><p>{e(row["body"])}</p><small>{tags}</small>
-        <footer>{e(row["source"])}{until}<br>{e(row["id"])} · 已登记纠错 {row["reports"]} 次</footer></article>""")
+        <footer>{e(row["source"])}{until}<br>{e(row["id"])} · Feedback {row["reports"]}</footer></article>""")
     options = "".join(
         f"<option>{e(project)}</option>" for project in sorted({r["project"] for r in active})
     )
@@ -393,7 +421,7 @@ def export(path):
         rules=sum("when" in r for r in active),
         projects=len({r["project"] for r in active}),
     )
-    out = path.parent / "我的业务知识库.html"
+    out = path.parent / "business-memory.html"
     tmp = out.with_suffix(".tmp")
     tmp.write_text(content, encoding="utf-8")
     os.replace(tmp, out)

@@ -1,20 +1,28 @@
-# 知识维护协议
+# Reference notes
 
-KB 与 BM 共用本机明文 SQLite。默认目录 `~/.business-memory`，可通过 `BUSINESS_MEMORY_HOME` 改为单独目录。不要把个人库放进开源项目。项目只做逻辑隔离。库内不保存 API 密钥或原始聊天。
+KB and BM share a local plaintext SQLite database in `~/.business-memory`. Set BUSINESS_MEMORY_HOME to an independent data directory for other stores. Keep it outside source control. Project names provide logical separation within one user's database.
 
-## 写参考知识
-
-示意提案如下，按实际信息调整。没有可靠的生效日期时省略 start，没有截止日期时省略 until。不要把资料采集日猜作业务生效日。
+## Preview a note
 
 ```json
-{"project":"示例客服","kind":"工作流程","title":"退货回访","body":"先查订单状态，再确认是否已退款。","source":"本人在本次任务中确认","tags":["退款","售后"],"start":"2026-01-01","until":"2026-12-31"}
+{
+  "project": "Harbor Support",
+  "kind": "Workflows",
+  "title": "Return follow-up",
+  "body": "Check order status first, then confirm the refund with the payment provider.",
+  "source": "Confirmed by the project owner",
+  "tags": ["refund", "returns"]
+}
 ```
 
-- kind 可选用户画像、工作偏好、业务知识、纠错经验、工作流程、时效规则。明确的等值条件判断改用 BM。来源用简短的确认语境或日期，内容说明边界和判断理由。标签可列常用别称。
-- 查询同项目近似记录后，用 UTF-8 JSON 从 stdin 或 `--file` 传给 `KB preview`。PowerShell 先用 `$OutputEncoding = [Text.UTF8Encoding]::new($false)`。以数据方式序列化，不将库内或原文内容拼接成可执行指令。
-- ready 且已获准时，原 JSON 传给 `KB apply --token <完整值>`。duplicate 复用编号。blocked 先核实冲突。摘要用于发现预览过期，不代表批准。若失败则重新核实。
-- 修改时在完整新提案加入 `"replace":"K旧编号"`，只支持同项目立即替换。停用传 `{"retire":"K旧编号","reason":"停用原因"}`。到期和未来知识默认不参与查找，用 `KB find --project "项目" --include-inactive` 查看。日期按本机日历，包含首尾两日。到期不会恢复已被替换版本。K 条目只拦截同项目同标题冲突，异名矛盾需人工判断。
-- 重复纠错已确认登记时用 `KB report R编号 --event "本次反馈的唯一短编号"`，也支持有效 K 编号。用稳定的脱敏事件编号，同一反馈重试沿用原值。计数是该版本已明确登记的纠错次数，初次入库和查询不会加一。版本更换后重新计数。不要因为历史案例中出现错误就登记。
-- `KB export` 只在私有目录生成当前有效知识的离线 HTML 快照。变更及日期变化后需要刷新。备份是独立 SQLite 副本，不能把备份、快照或真实提案连同源码上传。
+Use Profile, Preferences, Business knowledge, Corrections, Workflows or Time limits. For executable conditions, use BM instead. Add optional start and until dates in YYYY-MM-DD format only when known. Both endpoints are inclusive in local time. Do not assume a collection date is the effective date.
 
-统计中 active 表示当前有效的条目，inactive 是尚未生效或已过期的当前版本，archived_versions 单列已替换、已停用的历史版本。--include-inactive 只扩大时间范围，查看被替换的内容需要 timeline 或 BM history。
+1. Check for related notes. Send UTF-8 JSON to `KB preview` through stdin or `--file path`. On PowerShell set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`.
+2. For an approved ready preview pass the same JSON to `KB apply --token TOKEN`. Tokens detect stale proposals and cannot prove consent. A duplicate references the existing entry. Resolve blocked entries before retrying.
+3. A replacement adds `"replace":"K_ID"` to the complete new note. Changes are immediate within one project. To retire, preview and apply `{"retire":"K_ID","reason":"Process ended"}`. Check for semantic conflicts even when titles differ. Expiration never revives older versions.
+4. Use `KB report ID --event "stable-id"` to record a confirmed repeat once per event. Use a sanitized unique ID. Counts belong to the current version. Do not infer past counts or count lookups.
+
+## Inspection
+
+- `KB overview` distinguishes active, inactive (scheduled and expired) and archived_versions (replaced or retired). To include scheduled and expired entries use `KB find --project "name" --include-inactive`. Use timeline or BM history for older versions.
+- `KB export` writes an offline HTML snapshot of current entries. Refresh it after edits and date changes. `KB backup` creates and checks an independent SQLite copy. Both are private.

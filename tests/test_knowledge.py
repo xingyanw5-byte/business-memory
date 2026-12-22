@@ -40,6 +40,11 @@ class LibraryTest(unittest.TestCase):
     def rule_id(self):
         return bm.change(self.db, self.rule, bm.change(self.db, self.rule)["token"])["id"]
 
+    def test_all_english_categories(self):
+        for kind in kb.KINDS:
+            self.add({**self.p, "title": kind, "kind": kind})
+        self.assertEqual(kb.audit(self.db)["categories"], dict.fromkeys(kb.KINDS, 1))
+
     def test_no_personal_data_on_start(self):
         self.assertEqual(kb.audit(self.db)["active"], 0)
         self.assertEqual(kb.find(self.db)["matches"], [])
@@ -85,7 +90,7 @@ class LibraryTest(unittest.TestCase):
         with patch.object(kb, "today", return_value="2030-01-04"):
             self.assertEqual(kb.find(self.db)["total"], 0)
             self.assertEqual(
-                kb.find(self.db, include_inactive=True)["matches"][0]["status"], "已过期"
+                kb.find(self.db, include_inactive=True)["matches"][0]["status"], "expired"
             )
 
     def test_future_does_not_replace_active(self):
@@ -157,4 +162,4 @@ class LibraryTest(unittest.TestCase):
         p = {k: v for k, v in self.rule.items() if k not in ("tags", "source")}
         bm.change(self.db, p, bm.change(self.db, p)["token"])
         self.assertEqual(kb.audit(self.db)["rules"], 1)
-        self.assertEqual(kb.find(self.db, "结算")["matches"][0]["source"], "已保存规则")
+        self.assertEqual(kb.find(self.db, "结算")["matches"][0]["source"], "Saved rule")

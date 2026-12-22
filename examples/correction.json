@@ -1,32 +1,32 @@
 {
-  "project": "风铃日报",
-  "decision": "评论状态",
+  "project": "Harbor Daily",
+  "decision": "Comment status",
   "when": {
-    "采集结果": "未返回",
-    "独立删除证据": "无"
+    "collection": "missing",
+    "independent deletion evidence": "none"
   },
-  "result": "待核实",
-  "why": "仅凭当次列表缺项无法确认历史评论已删除",
+  "result": "Needs verification",
+  "why": "A missing entry in one export does not establish deletion.",
   "example": {
-    "text": "昨日可见，今天导出缺失，除两份导出外没有其他线索",
+    "text": "The comment appeared yesterday. It is missing today. The two exports are all we have.",
     "facts": {
-      "采集结果": "未返回",
-      "独立删除证据": "无"
+      "collection": "missing",
+      "independent deletion evidence": "none"
     }
   },
   "guards": [
     {
-      "text": "已取得对应评论的删除回执",
+      "text": "The platform sent a deletion notice for this comment.",
       "facts": {
-        "采集结果": "未返回",
-        "独立删除证据": "有"
+        "collection": "missing",
+        "independent deletion evidence": "present"
       },
       "expected": null
     },
     {
-      "text": "今天没采到，其他证据情况未知",
+      "text": "Today's export is missing the comment. No other information was provided.",
       "facts": {
-        "采集结果": "未返回"
+        "collection": "missing"
       },
       "expected": null
     }

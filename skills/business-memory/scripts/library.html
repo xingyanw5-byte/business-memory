@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>我的业务知识库</title>
+<title>My business memory</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;padding:38px 5vw 80px;max-width:1450px;color:#163832;background:#f3f5ef;font:15px/1.75 system-ui,"Microsoft YaHei",sans-serif}
 header{border-top:3px solid #154237;padding:16px 0 18px}.top,.meta{display:flex;justify-content:space-between;gap:12px;font-weight:600;letter-spacing:.05em;color:#247262;font-size:13px}
@@ -9,20 +9,20 @@ h1{font-size:clamp(30px,5vw,46px);margin:22px 0 5px;line-height:1.25;letter-spac
 p{margin:.45em 0 1em}section,nav{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
 input,select,button{border:1px solid #cad8d2;background:white;color:inherit;border-radius:9px;font:inherit;padding:10px 14px}
 input{flex:1;min-width:180px}button,select{cursor:pointer}button{font-size:14px;padding:6px 13px}
-button:hover{border-color:#287365}.active{background:#134b42;color:white}main{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(325px,100%),1fr))}
+button:hover{border-color:#287365}.active{background:#134b42;color:white}main{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(325px,100%),1fr))}
 article{border-radius:14px;border:1px solid #dce4dd;background:white;padding:22px;display:flex;flex-direction:column;overflow-wrap:anywhere}
 [hidden]{display:none}h2{font-size:20px;line-height:1.45;margin:15px 0 3px}small{margin-top:auto;color:#387064}footer{border-top:1px solid #e9ede8;margin-top:16px;padding-top:10px;font-size:12px;color:#617870}
 .meta span{font-size:12px;background:#eef6ea;padding:1px 8px;white-space:nowrap;border-radius:4px}
 #status{color:#486458;font-size:14px;margin:22px 0 12px}
 </style>
-<header><div class="top">BUSINESS MEMORY　/　02<span>私人快照 · $day</span></div>
-<h1>我的业务知识库</h1>
-<p>$count 条知识，覆盖 $projects 个项目与场景，其中 $rules 条支持条件核对。使用时以最新证据和当前要求为准。</p>
-<section><input type="search" placeholder="搜索关键词，例如 点击率、回填、已维护" aria-label="搜索" id="query">
-<select id="project" aria-label="选择项目"><option value="">全部项目</option>$options</select></section>
-<nav><button class="active" data-kind="">全部 · $count</button>$tabs</nav></header>
+<header><div class="top">BUSINESS MEMORY<span>Private snapshot · $day</span></div>
+<h1>My business memory</h1>
+<p>Entries $count &nbsp; · &nbsp; Projects $projects &nbsp; · &nbsp; Testable rules $rules</p>
+<section><input type="search" placeholder="Search for a topic, tag or rule ID" aria-label="Search" id="query">
+<select id="project" aria-label="Choose a project"><option value="">All projects</option>$options</select></section>
+<nav><button class="active" data-kind="">All · $count</button>$tabs</nav></header>
 <div id="status" aria-live="polite"></div><main>$cards</main>
-<footer>仅列出生成当天有效的内容。查历史和更新快照可在 Codex 中使用 $$business-memory。仅供本人查看，切勿随源码公开。</footer>
+<footer>This snapshot shows entries active on the export date. Ask $$business-memory to check history or refresh it. Keep this file private.</footer>
 <script>
 const q=document.querySelector('#query'),project=document.querySelector('#project'),cards=[...document.querySelectorAll('article')],buttons=[...document.querySelectorAll('button')];
 let kind='';
@@ -32,7 +32,7 @@ for(const c of cards){
 c.hidden=!!((kind && kind!==c.dataset.kind)||(project.value && project.value!==c.dataset.project)||!q.value.trim().toLowerCase().split(/\s+/).every(word=>c.textContent.toLowerCase().includes(word)));
 if(!c.hidden)n++
 }
-document.querySelector('#status').textContent=n?'显示 '+n+' 条':'没有找到匹配项，请更换关键词或清除筛选。'
+document.querySelector('#status').textContent=n?n+(n===1?' entry':' entries'):'No matches. Try another keyword or clear the filters.'
 }
 buttons.forEach(b=>b.onclick=()=>{kind=b.dataset.kind;buttons.forEach(other=>other.classList.toggle('active',other===b));refresh()});
 q.oninput=project.onchange=refresh;refresh()

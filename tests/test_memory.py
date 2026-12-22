@@ -223,7 +223,7 @@ class MemoryTest(unittest.TestCase):
     def test_duplicate_keys(self):
         result = self.cli("preview", payload='{"project":"A","project":"B"}')
         self.assertEqual(result.returncode, 1)
-        self.assertIn("重复字段", result.stdout)
+        self.assertIn("Duplicate field", result.stdout)
         self.assertFalse(self.path.exists())
 
     def test_demo_is_isolated(self):

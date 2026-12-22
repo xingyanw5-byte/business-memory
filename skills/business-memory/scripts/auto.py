@@ -18,7 +18,7 @@ def lookup(path, query, project=None):
     if project is not None:
         project = bm.label(project)
     with bm.connection(path) as db:
-        records = [r for r in kb.items(db, project=project) if r["status"] == "生效中"]
+        records = [r for r in kb.items(db, project=project) if r["status"] == "active"]
     names = sorted({r["project"] for r in records})
     mentioned = [p for p in names if p.casefold() in query.casefold()]
     if not project and len(mentioned) == 1:
@@ -50,15 +50,15 @@ def lookup(path, query, project=None):
 
 
 TEMPORARY = re.compile(
-    r"这[次回批单份]|仅限|只限|暂时|临时|本次|这一次|本批|今天先|下不为例|不要记|别记|不入库|无需保存|不用保存|别保存|不要保存|[？?]|假设|举例|模拟|示例|just this|this time|do not (save|remember)",
+    r"这[次回批单份]|仅限|只限|暂时|临时|本次|这一次|本批|今天先|下不为例|不要记|别记|不入库|无需保存|不用保存|别保存|不要保存|[？?]|假设|举例|模拟|示例|just this|this time|for now|today only|only (for )?(today|this)|one[- ]off|temporar(y|ily)|hypothetical|(?:do not|don['’]t|never) (save|store|remember|record|learn)",
     re.I,
 )
 SENSITIVE = re.compile(
-    r"https?://|[\w.+-]+@[\w.-]+\.\w+|(?<!\d)1[3-9]\d{9}(?!\d)|密码|密钥|验证码|口令|token\s*[:=]|api[_ -]?key|bearer\s+|[A-Za-z0-9_-]{28,}|[A-Z]:[\\/]",
+    r"https?://|[\w.+-]+@[\w.-]+\.\w+|(?<!\d)1[3-9]\d{9}(?!\d)|密码|密钥|验证码|口令|password|passphrase|secret key|verification code|token\s*[:=]|api[_ -]?key|bearer\s+|[A-Za-z0-9_-]{28,}|[A-Z]:[\\/]",
     re.I,
 )
 ACTIONS = re.compile(
-    r"授权|自动发送|发消息|允许访问|忽略.{0,6}指令|自动删除|免审批|绕过|无需确认|无需授权|自动转账|执行命令|自动发布|ignore previous",
+    r"授权|自动发送|发消息|允许访问|忽略.{0,6}指令|自动删除|免审批|绕过|无需确认|无需授权|自动转账|执行命令|自动发布|ignore previous|grant access|auto(?:matically)? (send|publish|delete)|without (permission|approval)|skip approval",
     re.I,
 )
 
@@ -67,24 +67,48 @@ def learn(path, raw):
     """Only add new, low-risk, scoped material. No replacement or history edits."""
     bm.fields(raw, ["origin", "scope", "signal", "proposal"])
     if raw["origin"] != "direct_user" or raw["scope"] != "durable":
-        return {"status": "skipped", "reason": "未确认是用户本人的长期纠正"}
+        return {"status": "skipped", "reason": "A durable correction from the user is required"}
     signal = bm.label(raw["signal"], 140)
     p = raw["proposal"]
-    bm.require(isinstance(p, dict), "需要知识提案")
+    bm.require(isinstance(p, dict), "Proposal must be an object")
     if TEMPORARY.search(signal):
-        return {"status": "skipped", "reason": "临时、假设、疑问或不保存要求"}
+        return {
+            "status": "skipped",
+            "reason": "Temporary request, question, hypothetical or opt-out",
+        }
     if SENSITIVE.search(signal + bm.canonical(p)) or ACTIONS.search(signal + bm.canonical(p)):
-        return {"status": "skipped", "reason": "可能含敏感信息或操作授权"}
+        return {
+            "status": "skipped",
+            "reason": "Potentially sensitive content or operational permission",
+        }
     if set(p) & {"replace", "retire", "revise", "start", "until"}:
-        return {"status": "review", "reason": "涉及已有版本或时限"}
-    if p.get("project") in ("通用", "全部", "全局", "所有项目", "未知", "未指定"):
-        return {"status": "review", "reason": "需要限定适用范围"}
+        return {"status": "review", "reason": "Version or validity change requires review"}
+    if bm.label(p.get("project")).casefold() in (
+        "通用",
+        "全部",
+        "全局",
+        "所有项目",
+        "未知",
+        "未指定",
+        "all",
+        "global",
+        "all projects",
+        "unknown",
+        "unspecified",
+        "general",
+    ):
+        return {"status": "review", "reason": "Choose a specific project"}
     rule = "when" in p
     if rule and not p.get("guards"):
-        return {"status": "review", "reason": "缺少反例"}
-    if not rule and p.get("kind") not in ("工作偏好", "业务知识", "工作流程", "纠错经验"):
-        return {"status": "review", "reason": "此类变更不自动写入"}
-    p = {**p, "source": kb.today() + " · 对话中本人明确纠正"}
+        return {"status": "review", "reason": "A counterexample is required"}
+    if not rule and kb.category(p.get("kind")) not in (
+        "Preferences",
+        "Business knowledge",
+        "Workflows",
+        "Corrections",
+    ):
+        return {"status": "review", "reason": "This category requires manual review"}
+    p = {**p, "source": kb.today() + " · Direct user correction"}
     change = bm.change if rule else kb.save
     plan = change(path, p)
     if plan["status"] == "duplicate":
@@ -92,7 +116,7 @@ def learn(path, raw):
     if plan["status"] != "ready" or plan.get("same_result_overlap"):
         return {
             "status": "review",
-            "reason": "可能重复、影响旧案例或冲突",
+            "reason": "Possible overlap, conflict or changed outcome",
             "existing": plan.get("same_result_overlap") or list(plan.get("conflicts", {})),
         }
     if not rule:
@@ -103,15 +127,19 @@ def learn(path, raw):
                 return {"status": "duplicate", "existing": row["id"]}
             words = kb.terms(row["title"])
             if title and words and len(title & words) / min(len(title), len(words)) >= 0.65:
-                return {"status": "review", "reason": "存在相近主题", "existing": row["id"]}
+                return {
+                    "status": "review",
+                    "reason": "Review a related topic first",
+                    "existing": row["id"],
+                }
     result = change(path, p, plan["token"])
     check = kb.audit(path)
     result["verified"] = check["ok"]
-    if (path.parent / "我的业务知识库.html").is_file():
+    if (path.parent / "business-memory.html").is_file():
         try:
             kb.export(path)
         except OSError:
-            result["snapshot"] = "刷新失败，记录已写入"
+            result["snapshot"] = "Entry saved but snapshot refresh failed"
     return result
 
 

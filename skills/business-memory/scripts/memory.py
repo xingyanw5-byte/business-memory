@@ -26,37 +26,37 @@ def digest(data):
 
 
 def label(value, limit=80):
-    require(isinstance(value, str), "字段值须为字符串，未知事实请省略")
+    require(isinstance(value, str), "Use strings for values and omit unknown facts.")
     value = unicodedata.normalize("NFKC", value).strip()
     require(
         0 < len(value) <= limit and value.isprintable(),
-        f"请使用 1–{limit} 个可打印字符",
+        f"Use 1–{limit} printable characters",
     )
     return value
 
 
 def fields(obj, required, optional=()):
-    require(isinstance(obj, dict), "需要 JSON 对象")
+    require(isinstance(obj, dict), "Expected a JSON object")
     missing, extra = (
         set(required) - obj.keys(),
         obj.keys() - set(required) - set(optional),
     )
-    require(not missing, f"缺字段 {sorted(missing)}")
-    require(not extra, f"未知字段 {sorted(extra)}")
+    require(not missing, f"Missing fields {sorted(missing)}")
+    require(not extra, f"Unknown fields {sorted(extra)}")
 
 
 def unique(pairs):
     result = {}
     for key, val in pairs:
         key = label(key)
-        require(key not in result, f"重复字段 {key}")
+        require(key not in result, f"Duplicate field {key}")
         result[key] = val
     return result
 
 
 def facts(data, empty=False):
-    require(isinstance(data, dict) and (empty or data), "条件不能为空")
-    require(len(data) <= 32, "单条最多 32 个字段")
+    require(isinstance(data, dict) and (empty or data), "Conditions cannot be empty")
+    require(len(data) <= 32, "Use at most 32 fields")
     return unique((k, label(v, 160)) for k, v in data.items())
 
 
@@ -73,21 +73,26 @@ def normalize(p):
     out["why"] = label(p["why"], 500)
     key = "retire" if retire else "replace"
     ids = p.get(key, [])
-    require(isinstance(ids, list) and (not retire or ids), "请列明要停用或替换的规则 ID")
+    require(
+        isinstance(ids, list) and (not retire or ids), "List the rule IDs to retire or replace"
+    )
     out[key] = sorted({label(i) for i in ids})
     edits = p.get("revise", {})
-    require(isinstance(edits, dict), "revise 应为案例 ID 到新期望的映射")
+    require(isinstance(edits, dict), "Map case IDs to new expected values in revise")
     out["revise"] = {label(k): None if v is None else label(v, 160) for k, v in edits.items()}
     if retire:
         return out
     if "source" in p:
         out["source"] = label(p["source"], 200)
     if "tags" in p:
-        require(isinstance(p["tags"], list) and len(p["tags"]) <= 20, "tags 应为最多 20 项的数组")
+        require(
+            isinstance(p["tags"], list) and len(p["tags"]) <= 20,
+            "Tags must be an array of up to 20 entries",
+        )
         out["tags"] = sorted({label(t, 48) for t in p["tags"]})
     out.update(when=facts(p["when"]), result=label(p["result"], 160))
     guards = p.get("guards", [])
-    require(isinstance(guards, list) and len(guards) <= 20, "guards 应为不超过 20 条的列表")
+    require(isinstance(guards, list) and len(guards) <= 20, "Use at most 20 guard cases")
     out["guards"] = []
     for i, sample in enumerate([p["example"], *guards]):
         fields(sample, ["text", "facts"] + (["expected"] if i else []))
@@ -100,7 +105,10 @@ def normalize(p):
             row["expected"] = None if exp is None else label(exp, 160)
             out["guards"].append(row)
         else:
-            require(out["when"].items() <= row["facts"].items(), "正例事实没有覆盖全部条件")
+            require(
+                out["when"].items() <= row["facts"].items(),
+                "The example must cover every condition",
+            )
             out["example"] = row
     return out
 
@@ -122,7 +130,7 @@ def select(rules, observed):
         else:
             hits.append({"id": rid, **rule})
     values = {item["result"] for item in hits}
-    require(len(values) < 2, "存在相互矛盾的命中，请检查历史")
+    require(len(values) < 2, "Conflicting matches. Check rule history.")
     return {
         "status": "hit" if hits else "need_evidence" if waiting else "no_match",
         "result": next(iter(values), None),
@@ -147,10 +155,10 @@ def replay(rules, cases):
 def evolve(rules, cases, p, rid):
     rules, cases = dict(rules), dict(cases)
     for old in p.get("retire", p.get("replace", [])):
-        require(old in rules, f"找不到有效规则 {old}")
+        require(old in rules, f"Unknown active rule {old}")
         del rules[old]
     for cid, value in p["revise"].items():
-        require(cid in cases, f"找不到案例 {cid}")
+        require(cid in cases, f"Unknown case {cid}")
         cases[cid] = {**cases[cid], "expected": value}
     if "when" in p:
         rules[rid] = {k: p[k] for k in ("when", "result", "why")}
@@ -185,7 +193,7 @@ def review(history, rules, cases, p):
     if needed != p["revise"]:
         report["required_revision"] = needed
     elif report["checks"]["changes"]:
-        report["error"] = "新增案例与变更后的规则不一致"
+        report["error"] = "The new cases disagree with the proposed rules"
     else:
         report.update(status="ready", token=token)
     return report
@@ -247,7 +255,10 @@ def change(path, data, token=None):
         report = review(*state(db, *scope), p)
         if token is None:
             return report
-        require(report.get("token") == token, "提案、历史或检查结果已变化，请重新预览并确认")
+        require(
+            report.get("token") == token,
+            "The proposal or history changed. Preview it again before confirming.",
+        )
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         db.execute(
             "INSERT INTO events VALUES (?,?,?,?,?)",
@@ -257,7 +268,7 @@ def change(path, data, token=None):
         check = replay(rules, cases)
         require(
             history[-1]["proposal"] == p and not check["changes"],
-            "回读校验失败，已回滚",
+            "Verification failed. Rolled back.",
         )
         return {
             "status": "applied",
@@ -296,7 +307,7 @@ def query(path, mode, project, decision=None, observed=None):
         elif mode == "catalog":
             result = {"rules": rules, "case_count": len(cases)}
         else:
-            raise ValueError("未知操作")
+            raise ValueError("Unknown operation")
         return {"project": project, "decision": decision, **result}
 
 
@@ -306,18 +317,21 @@ def demo():
 
     with TemporaryDirectory(prefix="business-memory-") as tmp:
         path = Path(tmp) / "rules.sqlite3"
-        scope = {"project": "示例饮品", "decision": "评论分流"}
-        original = {"现象": "挂壁", "意图": "询问冲调", "明确投诉": "无"}
+        scope = {"project": "Harbor Coffee", "decision": "Review triage"}
+        original = {"issue": "residue", "intent": "mixing tips", "complaint": "no"}
         proposal = {
             **scope,
             "when": original,
-            "result": "使用咨询",
-            "why": "只询问冲调方法，不能凭挂壁判定差评",
-            "example": {"text": "杯壁上有粉，怎么搅拌比较好？", "facts": original},
+            "result": "Usage question",
+            "why": "A request for mixing tips alone does not establish a complaint.",
+            "example": {
+                "text": "How can I keep powder from sticking to the cup?",
+                "facts": original,
+            },
             "guards": [
                 {
-                    "text": "杯壁粘粉，体验很差，要求退货。",
-                    "facts": {"现象": "挂壁", "明确投诉": "有"},
+                    "text": "The powder sticks. I want a refund.",
+                    "facts": {"issue": "residue", "complaint": "yes"},
                     "expected": None,
                 }
             ],
@@ -326,47 +340,59 @@ def demo():
         def recall(obs, project=scope["project"]):
             return query(path, "recall", project, scope["decision"], obs)
 
-        print("Business Memory   /   隔离演示 · 使用虚构数据")
-        print("01   纠错前    杯壁上有粉，怎么搅拌比较好？ →", recall(original)["status"])
-        plan = change(path, proposal)
-        print("02   用户纠错  只问冲调方法，不能凭挂壁判差评。")
-        saved = change(path, proposal, plan["token"])
-        print("     模拟确认  已保存", saved["id"], "及一正一反两个案例")
+        print("Business Memory   /   Isolated demo with fictional records")
         print(
-            "03   换种说法  粉总黏在杯子上，有什么冲泡技巧？ →",
+            "01   Before    How can I keep powder from sticking to the cup? →",
+            recall(original)["status"],
+        )
+        plan = change(path, proposal)
+        print("02   Correction  Asking for mixing tips alone is a usage question.")
+        saved = change(path, proposal, plan["token"])
+        print(
+            "     Simulated confirmation. Saved",
+            saved["id"],
+            "with an example and a counterexample",
+        )
+        print(
+            "03   New phrasing  Any tips for mixing this without clumps? →",
             recall(original)["result"],
         )
         print(
-            "     缺少证据  只有“挂壁”两个字 → 还需核实",
-            "、".join(recall({"现象": "挂壁"})["waiting"][0]["missing"]),
+            "     Missing evidence  Given only 'residue', check",
+            ", ".join(recall({"issue": "residue"})["waiting"][0]["missing"]),
         )
         print(
-            "     明确投诉  杯壁粘粉，体验很差，要求退货 →",
-            recall({"现象": "挂壁", "明确投诉": "有"})["status"],
+            "     Complaint  The powder sticks. I want a refund →",
+            recall({"issue": "residue", "complaint": "yes"})["status"],
         )
-        print("     换个项目  同样的描述 →", recall(original, "其他饮品")["status"])
+        print("     Same facts in another project →", recall(original, "Other cafe")["status"])
         broad = {
             **scope,
-            "when": {"现象": "挂壁"},
-            "result": "差评",
-            "why": "假设的新要求",
-            "example": {"text": "挂壁，差评", "facts": {"现象": "挂壁"}},
+            "when": {"issue": "residue"},
+            "result": "Complaint",
+            "why": "Proposed change",
+            "example": {"text": "Residue. Disappointed.", "facts": {"issue": "residue"}},
         }
         blocked = change(path, broad)
-        print("04   尝试改成“挂壁一律判差评” → 冲突，未写入", list(blocked["conflicts"]))
+        print(
+            "04   Proposed change  Treat all residue as a complaint. Conflict, no write.",
+            list(blocked["conflicts"]),
+        )
         impact = change(path, {**broad, "replace": [saved["id"]]})
-        print("     即使指定替换，仍需复核这些改判")
+        print("     Replacing the rule would change these decisions")
         for item in impact["impact"]["changes"]:
             print(
                 "     ·",
                 item["text"],
-                item["expected"] or "无命中",
+                item["expected"] or "No match",
                 "→",
                 item["actual"],
             )
         audit = query(path, "replay", **scope)
-        print(f"05   原规则回放 {audit['passed']}/{audit['total']} 通过，临时库随即清除。")
-        print("演示预置了模型提取的事实。no_match 表示没有适用规则，需另行判断。")
+        print(
+            f"05   Replay {audit['passed']}/{audit['total']} passed. The temporary database is discarded."
+        )
+        print("This demo uses predefined facts. A no_match result requires separate judgment.")
 
 
 def read_proposal(filename):
@@ -378,20 +404,22 @@ def read_proposal(filename):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Business Memory | 本地业务纠错记忆")
+    parser = argparse.ArgumentParser(description="Business Memory | Project decision rules")
     sub = parser.add_subparsers(required=True, dest="mode")
-    sub.add_parser("demo", help="隔离演示，不读取个人库")
+    sub.add_parser("demo", help="Run with a temporary database")
     for mode in ("preview", "apply"):
         cmd = sub.add_parser(mode)
-        cmd.add_argument("--file", default="-", help="提案 JSON，默认从标准输入读取")
+        cmd.add_argument("--file", default="-", help="Proposal JSON, defaults to stdin")
         if mode == "apply":
-            cmd.add_argument("--token", required=True, help="确认预览后使用它的 token")
+            cmd.add_argument("--token", required=True, help="Token from the approved preview")
     for mode in ("catalog", "history", "recall", "replay"):
         cmd = sub.add_parser(mode)
         cmd.add_argument("--project", required=True)
         cmd.add_argument("--decision", required=mode != "catalog")
         if mode == "recall":
-            cmd.add_argument("--fact", action="append", default=[], help="字段=值，可重复")
+            cmd.add_argument(
+                "--fact", action="append", default=[], help="field=value, repeat as needed"
+            )
     args = parser.parse_args()
     if args.mode == "demo":
         demo()
@@ -402,7 +430,7 @@ def main():
         pairs = []
         for fact in getattr(args, "fact", []):
             key, sep, val = fact.partition("=")
-            require(sep, "事实格式应为 字段=值")
+            require(sep, "Use field=value for facts")
             pairs.append((key, val))
         result = query(database(), args.mode, args.project, args.decision, unique(pairs))
     print(json.dumps(result, ensure_ascii=False, indent=2))

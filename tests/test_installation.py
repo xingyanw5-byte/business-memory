@@ -80,7 +80,7 @@ class SetupTests(unittest.TestCase):
         install.install(self.home)
         file = mode.skill_path(self.home) / "SKILL.md"
         file.write_bytes(file.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-        self.assertIn("相同版本", install.install(self.home))
+        self.assertIn("Same version", install.install(self.home))
 
     def test_modified_copy_survives_upgrade(self):
         install.install(self.home)
@@ -112,7 +112,7 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(target.exists())
         run("--menu", option="1")
         self.assertIn(mode.START, target.read_text(encoding="utf8"))
-        self.assertIn("已启用", run("--check"))
+        self.assertIn("enabled", run("--check"))
         run("--menu", option="4")
         self.assertNotIn(mode.START, target.read_text(encoding="utf8"))
         self.assertFalse(self.db.exists())

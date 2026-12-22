@@ -1,27 +1,28 @@
-# 调研笔记 · 该把哪种经验留给下次？
+# Design notes
 
-2026-12-22 对照了 GitHub 的仓库介绍、实现和使用说明。星数为查询时的近似值，只用于筛选。以下是独立实现的设计取舍，运行时不需要安装这些项目。
+A recurring report often needs one small piece of context. Which columns belong in it? What counts as a verified refund? An entire conversation is a poor substitute for a decision with explicit boundaries.
 
-| 参考项目与源码 | 机制 | 本项目采用的做法 |
+## Projects we studied
+
+These are design references. Business Memory runs without these dependencies.
+
+| Reference | Idea | How we use it |
 | --- | --- | --- |
-| [Hindsight · 约 7.58 万星](https://github.com/vectorize-io/hindsight) · [配套 Skill](https://github.com/vectorize-io/hindsight/blob/1d492ff9f467c0a179c4176a1d5fe265499909cd/skills/hindsight-self-hosted/SKILL.md#L46-L95) | 用 bank 区分记忆集合，分开存入、召回和综合推理，要求在任务开始前检索。 | 按项目、判断项查询有效条件，再由当前模型抽取事实。禁止找不到口径时跨项目兜底。 |
-| [Mem0 · 约 7.08 万星](https://github.com/mem0ai/mem0) · [写入流程](https://github.com/mem0ai/mem0/blob/01e71093f862b7a76d83384433f7be3a955da06e/mem0/memory/main.py#L920-L1030) | 在推断模式下带入相关旧记忆抽取新信息，并在写入阶段检查重复内容。 | 由宿主模型复用既有字段。程序比较标准化后的条件与结论，同一判断不重复保存。换了同义字段还需模型核对。 |
-| [Graphiti · 约 3.37 万星](https://github.com/getzep/graphiti) · [关系失效逻辑](https://github.com/getzep/graphiti/blob/2019b9229f3a7a32ffe1d760da53235dc66ad4f4/graphiti_core/utils/maintenance/edge_operations.py#L776-L842) | 比对新旧关系的时间与冲突，记录关系何时失效，保留来历。 | 使用有时间戳的本地变更记录，替换、停用均保留原案例与旧理由。当前只按写入次序生效，不支持按业务日期追溯查询。 |
-| [Self-Improving Agent · 约 800 星](https://github.com/pskoett/self-improving-agent) · [纠错与复用流程](https://github.com/pskoett/self-improving-agent/blob/e958afb5bf697c7d22898f9bba53406e2e3261bd/self-improving-agent/SKILL.md#L30-L51) | 直接处理用户纠正和经验整理，区分原始记录和可长期复用的经验。作为形态参照单列。 | 只把获准复用的业务规则放进独立库。单次例外留在当前任务。不会修改其他 Skill 和全局指令。 |
+| [Hindsight](https://github.com/vectorize-io/hindsight/blob/1d492ff9f467c0a179c4176a1d5fe265499909cd/skills/hindsight-self-hosted/SKILL.md#L46-L95) | Separate memory banks and recall before a task. | Scope lookups to a project and decision. Never silently borrow another team's rule. |
+| [Mem0](https://github.com/mem0ai/mem0/blob/01e71093f862b7a76d83384433f7be3a955da06e/mem0/memory/main.py#L920-L1030) | Consult existing memories during extraction and check for duplicates. | Let the host model reuse field names. Compare normalized conditions and outcomes locally. |
+| [Graphiti](https://github.com/getzep/graphiti/blob/2019b9229f3a7a32ffe1d760da53235dc66ad4f4/graphiti_core/utils/maintenance/edge_operations.py#L776-L842) | Preserve the history of changing relationships. | Record replacements and retirements as events. Keep previous cases and reasons available. |
+| [Self-Improving Agent](https://github.com/pskoett/self-improving-agent/blob/e958afb5bf697c7d22898f9bba53406e2e3261bd/self-improving-agent/SKILL.md#L30-L51) | Separate individual incidents from reusable lessons. | Save narrowly scoped corrections. Leave one-time exceptions in the current conversation. |
 
-## 产品判断
+## What a rule change can break
 
-使用者是反复做同一批业务判断、且要给同事解释原因的运营人员。一次性问答的收益有限。最值得保存的是**以后还要判断，且出错会引起返工的口径**。
+Suppose a missing comment requires verification when the team has only two exports. A new proposal says every missing comment needs verification. What if the platform already confirmed that a particular comment was deleted? Replaying a counterexample exposes the change before anyone applies it.
 
-本项目给纠错增加了一道检查。改规则前，带着旧案例跑一遍，说明哪些原先正确的判断会改变。例如，把“只有导出缺失时待核实”放宽成“导出缺失一律待核实”，已经取得删除回执的案例就可能被错误覆盖。仅仅查找文字相似的旧规则很难发现这类影响。
+The model interprets the request and selects evidence. The program checks exact string conditions. Two rules can overlap when all shared fields agree. If their outcomes differ the program blocks the proposed addition. This conservative check can flag real-world situations that need a more precise distinguishing field.
 
-### 分工与取舍
+The preview token binds a proposal to the current history. SQLite checks it again inside a transaction, then reads the write back and replays cases. The token does not authenticate a user. Anyone with access to the files can modify the store.
 
-- 模型读上下文、判断是否同义、从原文找证据。短语“没抓到”和“没删除”语义不同，程序不会替模型修正抽取错误。
-- 程序只支持字符串等值条件的合取。同一项目和判断项内，若两组条件没有任何同名字段取不同值，它们就可能同时成立。结果不同则拦截。这是保守检查，可能误拦现实中互斥但没有显式区分字段的条件。
-- 旧样本期望变化须逐案确认。预览摘要值绑定提案和当前范围的历史。写入时以 SQLite 事务重新检查、回读并回放。摘要不包含身份认证，拥有本地文件权限的人可以自行写库。
-- 当前规模面向个人和少量高价值规则。每次读取按范围还原历史，回放时逐例匹配有效规则。大量数据、多用户权限或复杂时效策略需要另外设计和验证。
+## Limits and evaluation
 
-### 衡量价值
+This design favors a personal collection of high-value decisions. It reconstructs history by scope and checks saved cases against active rules. Large collections, shared access and complex business calendars would need additional design and testing.
 
-先区分两个问题。程序是否稳定执行既定条件，用自动化回归测试回答。模型是否更少犯同类错误，需要同模型、同一批未见原文，比较直接提问、手工附加规则、启用 Skill 三种条件。应分别记录旧错重犯、错误套用、缺证据仍下结论、处理耗时和上下文成本。当前没有完成这一对照实验，不能声称提升了某个百分比。
+Replay evaluates structured decisions. To measure model performance, compare direct prompting, manually supplied instructions and automatic recall on the same unseen messages. Track repeated mistakes, incorrect rule reuse, unsupported conclusions, processing time and context cost. No comparative performance claim is made here.

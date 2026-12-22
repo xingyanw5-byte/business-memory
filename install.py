@@ -27,7 +27,18 @@ V2 = {
     "scripts/library.html": "C23292757B1D8328D10BF6B09527797FFEF73282D036BAB6C4083F9DF98F5AB0",
     "scripts/memory.py": "7FC13791CA173CC78B60D267872D5069F9B9BD06E5A53CC1D6123899A4A35BEA",
 }
-FILES = (*V2, "scripts/auto.py", "references/automatic.md")
+V3 = {
+    "agents/openai.yaml": "C4AEF31CAF668F9BB7E29BA2F1E7D5793484F2298FD8A19D23AADBA51FFA34B0",
+    "references/automatic.md": "90D7B1F8A317EE2DBB3484AA1C3591AD063CD418A443A6A1F2B8C01D12585E37",
+    "references/knowledge.md": "147421AEEED7770C7674E77F7150941083770A45AFFFCA09D677CB562D485B8B",
+    "references/proposals.md": "69B8EA85E7DE4BACD6766CC9B95E0BC9281FC34CEF27666C270B328DF0D03FB0",
+    "scripts/auto.py": "F8F082E39544C24E73F3AC1B1EF4F40A25A689D9F189A66E987D6238DA2EFEAD",
+    "scripts/knowledge.py": "9BF3B89670D4B81B5F3652D0B910EC545DE59AC4C5CA406AD01B62819C72A2CA",
+    "scripts/library.html": "91F5A9416AE46F50FC12C5B9338B519E13AE07C5653834365DBF6E8E3CE75F1E",
+    "scripts/memory.py": "EE1D3E076686AAEA87FE53BC0AB0E27FA5E04CB375570196428FEEE8A174C52E",
+    "SKILL.md": "D24D053700CFE89010754313A753FDEACB34A18537966A63790FB95651701FF5",
+}
+FILES = tuple(V3)
 
 
 def same_text(left, right):
@@ -40,25 +51,40 @@ def install(home, upgrade=False):
     target = mode.skill_path(home)
     parent = target.parent
     if target.is_symlink():
-        raise FileExistsError("目标是链接，未覆盖")
+        raise FileExistsError("Refusing to overwrite a linked directory")
     if target.exists():
         if all((target / f).is_file() and same_text(target / f, source / f) for f in FILES):
-            return f"已安装相同版本，未修改 {target}"
+            return f"Same version already installed at {target}"
         if not upgrade:
-            raise FileExistsError("已存在版本，未覆盖。原始 v0.1 或 v0.2 可用 --upgrade 升级")
-        prior = V2 if (target / "scripts/knowledge.py").exists() else V1
+            raise FileExistsError(
+                "Existing installation preserved. Use --upgrade for an unmodified v0.1 through v0.3 installation."
+            )
+        prior = (
+            V3
+            if (target / "scripts/auto.py").exists()
+            else V2
+            if (target / "scripts/knowledge.py").exists()
+            else V1
+        )
         for f in FILES:
             dest = target / f
             if dest.is_symlink() or dest.parent.is_symlink():
-                raise FileExistsError(f"目标含链接，未覆盖 {f}")
+                raise FileExistsError(f"Link detected. Preserved {f}")
             if f not in prior:
                 if dest.exists():
-                    raise FileExistsError(f"发现已有文件 {f}")
+                    raise FileExistsError(f"Existing file found {f}")
             elif (
                 not dest.is_file()
-                or hashlib.sha256(dest.read_bytes()).hexdigest().upper() != prior[f]
+                or hashlib.sha256(
+                    dest.read_bytes().replace(b"\r\n", b"\n")
+                    if prior is V3
+                    else dest.read_bytes()
+                )
+                .hexdigest()
+                .upper()
+                != prior[f]
             ):
-                raise FileExistsError(f"不是原始 v0.1 或 v0.2，已保留现有文件 {f}")
+                raise FileExistsError(f"Unrecognized or modified version. Preserved {f}")
     parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=parent) as tmp:
         stage = Path(tmp) / source.name
@@ -68,13 +94,17 @@ def install(home, upgrade=False):
         if not target.exists():
             stage.rename(target)
         else:
-            backup = home / "business-memory-backups" / ("v0.2" if prior == V2 else "v0.1")
+            backup = (
+                home
+                / "business-memory-backups"
+                / ("v0.3" if prior is V3 else "v0.2" if prior is V2 else "v0.1")
+            )
             for f in prior:
                 (backup / f).parent.mkdir(parents=True, exist_ok=True)
                 if not (backup / f).exists():
                     shutil.copyfile(target / f, backup / f)
                 if (backup / f).read_bytes() != (target / f).read_bytes():
-                    raise FileExistsError("备份内容不一致，停止升级")
+                    raise FileExistsError("Backup mismatch. Upgrade stopped.")
             written = []
             try:
                 for f in reversed(FILES):
@@ -87,40 +117,42 @@ def install(home, upgrade=False):
                     else:
                         (target / f).unlink()
                 raise
-    return f"已安装到 {target}"
+    return f"Installed in {target}"
 
 
 def check(home):
     """Check files, configuration and local scripts without querying any personal data."""
     target = mode.skill_path(home)
     source = Path(__file__).resolve().parent / "skills" / "business-memory"
-    print(f"Skill 目录  {target}")
+    print(f"Skill directory  {target}")
     missing = [f for f in FILES if not (target / f).is_file()]
     if missing:
-        raise ValueError("当前版本尚未完整安装，缺少 " + ", ".join(missing))
+        raise ValueError("Incomplete installation. Missing " + ", ".join(missing))
     different = [f for f in FILES if not same_text(target / f, source / f)]
     if different:
-        raise ValueError("与安装包不同，保留现有文件，请先检查 " + ", ".join(different))
+        raise ValueError("Local files differ from the package. Review " + ", ".join(different))
     target_md = home / "AGENTS.md"
     text = target_md.read_text(encoding="utf-8") if target_md.is_file() else ""
     active = mode.START in text or mode.END in text
-    print(f"全局指令  {target_md}")
+    print(f"Global instructions  {target_md}")
     if active:
         if (
             text.count(mode.START) != 1
             or text.count(mode.END) != 1
-            or mode.block(target) not in text
+            or not mode.recognized(text, target)
         ):
-            raise ValueError("自动指令与路径或 Python 命令不一致，见安装指南")
+            raise ValueError(
+                "Automatic instructions do not match this path or Python command. See docs/guide.md."
+            )
         other = home / "AGENTS.override.md"
         if other.is_file() and other.read_bytes().strip():
-            raise ValueError("自动指令被 AGENTS.override.md 覆盖")
+            raise ValueError("AGENTS.override.md takes precedence over automatic instructions.")
     with tempfile.TemporaryDirectory(prefix="bm-install-") as temp:
         env = dict(os.environ, BUSINESS_MEMORY_HOME=temp, PYTHONDONTWRITEBYTECODE="1")
         for script, arguments in [
             ("memory", "demo"),
             ("knowledge", "overview"),
-            ("auto", "lookup --query 试用"),
+            ("auto", "lookup --query sample"),
         ]:
             cmd = [
                 sys.executable,
@@ -131,45 +163,53 @@ def check(home):
             ]
             result = subprocess.run(cmd, env=env, capture_output=True, timeout=20)
             if result.returncode:
-                raise ValueError(f"{script} 隔离自检失败，请检查 Python 和目录权限")
-    print("自检通过 · 文件完整，隔离演示和检索正常，未读取个人知识。")
+                raise ValueError(
+                    f"{script} failed its isolated check. Verify Python and directory permissions."
+                )
+    print("Checks passed. The demo and lookup ran in isolation without reading personal data.")
     print(
-        "自动模式已启用。请新开 Codex 会话，发送“看看我的业务知识库”。"
+        "Automatic mode enabled. Open a new Codex chat and ask to see your business memory."
         if active
-        else "当前为手动模式。新会话中可发送 $business-memory 演示。"
+        else "Manual mode. In a new chat, try $business-memory demo."
     )
     return active
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Business Memory · 安装与自检")
+    parser = argparse.ArgumentParser(description="Business Memory · Setup and diagnostics")
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
-        "--auto", action="store_true", help="安装并在个人 AGENTS.md 中启用主动检索和学习"
+        "--auto",
+        action="store_true",
+        help="Install and enable automatic lookup and learning via AGENTS.md",
     )
     group.add_argument(
-        "--check", action="store_true", help="核验安装文件、自动指令并运行隔离测试"
+        "--check", action="store_true", help="Verify files and settings and run isolated checks"
     )
-    group.add_argument("--menu", action="store_true", help="打开交互菜单")
-    parser.add_argument("--upgrade", action="store_true", help="备份并升级未改动的 v0.1 或 v0.2")
+    group.add_argument("--menu", action="store_true", help="Show the setup menu")
+    parser.add_argument(
+        "--upgrade",
+        action="store_true",
+        help="Back up and upgrade a stock v0.1 through v0.3 installation",
+    )
     args = parser.parse_args()
     home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
     if sys.version_info < (3, 10):  # noqa: UP036
-        raise ValueError("需要 Python 3.10 或更高版本，请先更新 Python。")
+        raise ValueError("Python 3.10 or newer is required.")
     if args.menu:
-        print("""Business Memory  /  Codex 个人业务知识库
+        print("""Business Memory  /  Setup for Codex
 
-  1    安装并开启自动检索与学习
-  2    仅安装 Skill，保留已有自动设置
-  3    检查安装与自动模式
-  4    关闭自动模式，保留知识
-  5    仅演示，使用临时库
-  0    退出
+  1    Install and enable automatic lookup and learning
+  2    Install the skill only, keeping existing settings
+  3    Check installation and automatic mode
+  4    Turn off automatic mode and keep saved data
+  5    Run a demo in a temporary database
+  0    Exit
 
-选 1 会在当前用户的 Codex 全局 AGENTS.md 追加可移除的指令。
-相关对话可查询本机资料并保存明确的新纠错，匹配内容会进入模型上下文。
-请勿输入敏感资料。不会在后台监听，也不会导入任何人的知识。""")
-        action = input("输入数字并回车 > ").strip()
+Option 1 adds a removable section to your personal Codex AGENTS.md.
+Codex can save direct corrections and include relevant notes in model context.
+Keep sensitive data out. No background listener or sample data imports.""")
+        action = input("Choose a number and press Enter > ").strip()
         if action == "4":
             print(mode.configure(home, False))
             return
@@ -184,7 +224,7 @@ def main():
             subprocess.run([sys.executable, "-X", "utf8", str(script), "demo"], check=True)
             return
         if action not in ("1", "2", "3"):
-            print("未做更改。")
+            print("No changes made.")
             return
         args.auto = action == "1"
         args.check = action == "3"
@@ -199,4 +239,4 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, OSError, EOFError, subprocess.SubprocessError) as error:
-        sys.exit(f"未完成 · {error}。请查看 docs/guide.md。")
+        sys.exit(f"Setup incomplete. {error} See docs/guide.md.")
