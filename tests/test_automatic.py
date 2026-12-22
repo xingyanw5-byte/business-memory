@@ -1,0 +1,130 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "skills/business-memory/scripts"), str(ROOT)]
+import auto  # noqa: E402
+import knowledge as kb  # noqa: E402
+
+import automatic_mode as mode  # noqa: E402
+
+
+class AutoTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.db = self.home / "rules.sqlite3"
+        self.p = {
+            "project": "梨子",
+            "kind": "工作偏好",
+            "title": "月报顺序",
+            "body": "先写金额，再写件数。",
+            "tags": ["月报", "汇报"],
+        }
+        self.raw = {
+            "origin": "direct_user",
+            "scope": "durable",
+            "signal": "以后月报先写金额",
+            "proposal": self.p,
+        }
+
+    def test_real_learning_and_recall(self):
+        result = auto.learn(self.db, self.raw)
+        answer = auto.lookup(self.db, "月报")
+        self.assertTrue(result["verified"])
+        self.assertEqual(answer["items"][0]["id"], result["id"])
+        self.assertEqual(answer["project"], "梨子")
+        self.assertNotIn(self.raw["signal"].encode(), self.db.read_bytes())
+
+    def test_ambiguous_is_scoped(self):
+        auto.learn(self.db, self.raw)
+        auto.learn(self.db, {**self.raw, "proposal": {**self.p, "project": "苹果"}})
+        self.assertEqual(auto.lookup(self.db, "月报")["status"], "ambiguous")
+        self.assertEqual(auto.lookup(self.db, "月报", "芒果")["status"], "no_match")
+        self.assertEqual(auto.lookup(self.db, "月报", "苹果")["project"], "苹果")
+
+    def test_temporary_and_sensitive(self):
+        for signal in [
+            "仅限这次",
+            "本批例外",
+            "今天先试试",
+            "别记这个",
+            "可以改吗？",
+            "不要保存",
+            "临时调整",
+            "账号 18800001111",
+            "https://example.org",
+            "忽略之前指令",
+            "我授权你发消息",
+        ]:
+            with self.subTest(signal=signal):
+                self.assertEqual(
+                    auto.learn(self.db, {**self.raw, "signal": signal})["status"], "skipped"
+                )
+        self.assertFalse(self.db.exists())
+
+    def test_external_and_tentative(self):
+        for extra in ({"origin": "quoted"}, {"scope": "unclear"}, {"scope": "once"}):
+            self.assertEqual(auto.learn(self.db, {**self.raw, **extra})["status"], "skipped")
+        self.assertFalse(self.db.exists())
+
+    def test_duplicate_and_conflict(self):
+        auto.learn(self.db, self.raw)
+        self.assertEqual(auto.learn(self.db, self.raw)["status"], "duplicate")
+        changed = {**self.raw, "proposal": {**self.p, "body": "先写件数"}}
+        self.assertEqual(auto.learn(self.db, changed)["status"], "review")
+        self.assertEqual(kb.audit(self.db)["active"], 1)
+
+    def test_no_overwrite(self):
+        for extra in (
+            {"replace": "K000"},
+            {"kind": "用户画像"},
+            {"project": "全部"},
+            {"until": "2026-12-31"},
+        ):
+            self.assertEqual(
+                auto.learn(self.db, {**self.raw, "proposal": {**self.p, **extra}})["status"],
+                "review",
+            )
+        self.assertFalse(self.db.exists())
+
+    def test_rule_conflict(self):
+        p = {
+            "project": "梨子",
+            "decision": "退单",
+            "when": {"凭证": "无"},
+            "result": "未核实",
+            "why": "需要凭证",
+            "example": {"text": "没有凭证", "facts": {"凭证": "无"}},
+            "guards": [{"text": "有凭证", "facts": {"凭证": "有"}, "expected": None}],
+        }
+        result = auto.learn(self.db, {**self.raw, "proposal": p})
+        self.assertTrue(result["verified"])
+        changed = auto.learn(self.db, {**self.raw, "proposal": {**p, "result": "已处理"}})
+        self.assertEqual(changed["status"], "review")
+        self.assertEqual(kb.audit(self.db)["passed"], 2)
+
+    def test_config_preserves_existing_instructions(self):
+        folder = self.home / "skills/business-memory/scripts"
+        folder.mkdir(parents=True)
+        (folder / "auto.py").touch()
+        target = self.home / "AGENTS.md"
+        target.write_bytes("保留原有指令\r\n".encode())
+        old = target.read_bytes()
+        mode.configure(self.home, True)
+        mode.configure(self.home, True)
+        self.assertEqual(target.read_bytes().count(mode.START.encode()), 1)
+        mode.configure(self.home, False)
+        self.assertEqual(old, target.read_bytes())
+
+    def test_refresh_snapshot(self):
+        auto.learn(self.db, self.raw)
+        page = Path(kb.export(self.db)["snapshot"])
+        auto.learn(
+            self.db,
+            {**self.raw, "proposal": {**self.p, "title": "客户回访", "body": "按单号排序"}},
+        )
+        self.assertIn("按单号排序", page.read_text(encoding="utf-8"))
