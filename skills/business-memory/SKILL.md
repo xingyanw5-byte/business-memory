@@ -36,3 +36,7 @@ Correct the immediate answer first. Distinguish a reusable correction from a one
 ## Verify and maintain
 
 Read back changes and run `KB overview`. Refresh an existing snapshot with `KB export`. Use `KB backup` before major changes. For note history use `KB timeline K_ID`. For rule history use `BM history --project "name" --decision "topic"` and `BM replay` with the same arguments. Replay tests structured facts. Evaluate language understanding separately with unseen text. Retirement keeps history.
+
+## Retrieval evidence
+
+Treat returned tags as the matching aliases or keywords for that record. Check the actual project, policy, identifier and conditions before applying a result. Formatting variants of letter and digit codes are search hints only. Preserve leading zeros. A keyword hit alone cannot establish that two identifiers denote the same entity. If the shortlist is incomplete, search again with a distinctive term and inspect scoped entries. Never infer a project from a weak match.

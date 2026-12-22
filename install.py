@@ -38,7 +38,18 @@ V3 = {
     "scripts/memory.py": "EE1D3E076686AAEA87FE53BC0AB0E27FA5E04CB375570196428FEEE8A174C52E",
     "SKILL.md": "D24D053700CFE89010754313A753FDEACB34A18537966A63790FB95651701FF5",
 }
-FILES = tuple(V3)
+V4 = {
+    "SKILL.md": "92A107E26EEE7AAA322D5657842CB69A72AFCEA92225FF584DA7B99FC49D1596",
+    "agents/openai.yaml": "1B334C09450CE27AD3CF44C06C5BC647B4016B774542DDD0E523B931DC14A8F7",
+    "references/automatic.md": "9DB5D53D7BA267BA5C00451B9F96C24AF7D7C225A2619C9292F94A5051D861D9",
+    "references/knowledge.md": "8F6F10CD4152ED8A3DFA70F8B5135094FF291AC552B092CB1E57D1129AE04655",
+    "references/proposals.md": "B7080A3178131DE8D44CA6092EFEF25B57ED25C00C929B00CE2A300D9CABE9D9",
+    "scripts/auto.py": "3173EE90373DECB3B1841E0A8356F958AE1F8191A17851B4DA0578D2BC03D26A",
+    "scripts/knowledge.py": "462B429B1C7C18B09425514B80E1852BBA7295705EEF588E52E49F65C9F55229",
+    "scripts/library.html": "CD467E2DADD66B9DB4ED1151C0D2E41EE129B03C011E7DF25067F82E0FF8A94D",
+    "scripts/memory.py": "FCB4E3BE9A149CF49CEC4C8FD6E5DE30ED9AC8E7074A803E7DD974124BD8C0F3",
+}
+FILES = tuple(V4)
 
 
 def same_text(left, right):
@@ -57,10 +68,16 @@ def install(home, upgrade=False):
             return f"Same version already installed at {target}"
         if not upgrade:
             raise FileExistsError(
-                "Existing installation preserved. Use --upgrade for an unmodified v0.1 through v0.3 installation."
+                "Existing installation preserved. Use --upgrade for an unmodified v0.1 through v0.4 installation."
             )
         prior = (
-            V3
+            V4
+            if (target / "SKILL.md").is_file()
+            and hashlib.sha256((target / "SKILL.md").read_bytes().replace(b"\r\n", b"\n"))
+            .hexdigest()
+            .upper()
+            == V4["SKILL.md"]
+            else V3
             if (target / "scripts/auto.py").exists()
             else V2
             if (target / "scripts/knowledge.py").exists()
@@ -77,7 +94,7 @@ def install(home, upgrade=False):
                 not dest.is_file()
                 or hashlib.sha256(
                     dest.read_bytes().replace(b"\r\n", b"\n")
-                    if prior is V3
+                    if prior is V3 or prior is V4
                     else dest.read_bytes()
                 )
                 .hexdigest()
@@ -97,7 +114,15 @@ def install(home, upgrade=False):
             backup = (
                 home
                 / "business-memory-backups"
-                / ("v0.3" if prior is V3 else "v0.2" if prior is V2 else "v0.1")
+                / (
+                    "v0.4"
+                    if prior is V4
+                    else "v0.3"
+                    if prior is V3
+                    else "v0.2"
+                    if prior is V2
+                    else "v0.1"
+                )
             )
             for f in prior:
                 (backup / f).parent.mkdir(parents=True, exist_ok=True)
@@ -190,7 +215,7 @@ def main():
     parser.add_argument(
         "--upgrade",
         action="store_true",
-        help="Back up and upgrade a stock v0.1 through v0.3 installation",
+        help="Back up and upgrade a stock v0.1 through v0.4 installation",
     )
     args = parser.parse_args()
     home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()

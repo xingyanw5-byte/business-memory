@@ -257,11 +257,43 @@ def terms(text):
     return out
 
 
+def codes(text):
+    """Search-only identifier variants. Keep prefixes and all digits, including leading zeros."""
+    return {
+        (letters, digits)
+        for letters, digits in re.findall(
+            r"(?<![a-z0-9])([a-z]{1,12})[ _-]?([0-9]{2,20})(?![a-z0-9])", text.casefold()
+        )
+    }
+
+
+def matched_tags(row, q):
+    """Expose the evidence for an alias hit without returning unrelated private tags."""
+    query = q.casefold()
+    keys = codes(q)
+    matches = []
+    for tag in row["tags"]:
+        alias = tag.casefold()
+        left = r"(?<![a-z0-9])" if alias[:1].isascii() and alias[:1].isalnum() else ""
+        right = r"(?![a-z0-9])" if alias[-1:].isascii() and alias[-1:].isalnum() else ""
+        exact = re.search(left + re.escape(alias) + right, query)
+        if exact or (
+            re.fullmatch(r"[a-z]{1,12}[ _-]?[0-9]{2,20}", alias) and codes(alias) & keys
+        ):
+            matches.append(tag)
+    return matches
+
+
 def rank(row, q):
     if not q:
         return 1
     tokens = terms(q)
     score = 12 if any(q.casefold() == tag.casefold() for tag in row["tags"]) else 0
+    keys = codes(q)
+    if keys and any(keys & codes(part) for part in [row["title"], *row["tags"]]):
+        score += 24
+    if any(len(tag) >= 3 for tag in matched_tags(row, q)):
+        score += 10
     for field, weight in [
         (row["title"], 6),
         (" ".join(row["tags"]), 4),

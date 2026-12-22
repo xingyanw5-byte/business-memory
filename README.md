@@ -76,3 +76,7 @@ python -X utf8 -m unittest discover -s tests -v
 ```
 
 The demo uses predefined facts. The tests verify program behavior. Evaluating the model's interpretation of new text requires separate trials. Developed with AI assistance.
+
+## What's new in v0.4.1
+
+Lookup now includes matching aliases and gives higher retrieval priority to related identifier spellings such as AB-210 and AB210. Leading zeros stay distinct. A formatting match is a search hint. Always check the project policy before treating two codes as equivalent. See the upgrade option in the [setup guide](docs/guide.md).

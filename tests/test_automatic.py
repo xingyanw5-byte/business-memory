@@ -170,3 +170,34 @@ class AutoTest(unittest.TestCase):
             {**self.raw, "proposal": {**self.p, "title": "客户回访", "body": "按单号排序"}},
         )
         self.assertIn("按单号排序", page.read_text(encoding="utf-8"))
+
+    def test_search_code_styles_keep_leading_zero(self):
+        for n in ("218", "219", "220", "217", "0217"):
+            item = {
+                **self.p,
+                "title": "Controller ZX-" + n + " routing",
+                "tags": ["shop" + n, "other-name"],
+                "body": "Inspect the routing note",
+                "source": "Synthetic",
+            }
+            view = kb.save(self.db, item)
+            kb.save(self.db, item, view["token"])
+        for text in ("zx217", "ZX 217", "Zx_217", "ZX-217"):
+            hit = auto.lookup(self.db, text + " routing", "梨子")["items"][0]
+            self.assertEqual(hit["title"], "Controller ZX-217 routing")
+        self.assertEqual(
+            auto.lookup(self.db, "ZX0217 routing", "梨子")["items"][0]["title"],
+            "Controller ZX-0217 routing",
+        )
+        got = auto.lookup(self.db, "shop217 routing", "梨子")["items"][0]
+        self.assertEqual(got["tags"], ["shop217"])
+        self.assertNotIn("other-name", str(got))
+
+    def test_alias_boundary_and_scope(self):
+        tags = {"tags": ["shop21", "BX-021", "outlet", "门店83"]}
+        self.assertEqual(kb.matched_tags(tags, "shop217 BX-21 outlet2 门店838"), [])
+        self.assertEqual(kb.matched_tags(tags, "在门店83核对BX021"), ["BX-021", "门店83"])
+        self.assertFalse(kb.codes("123AX21") & kb.codes("AX21"))
+        self.assertFalse(kb.codes("AX21Z") & kb.codes("AX21"))
+        auto.learn(self.db, self.raw)
+        self.assertEqual(auto.lookup(self.db, "月报", "其他")["status"], "no_match")

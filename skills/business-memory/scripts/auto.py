@@ -43,6 +43,9 @@ def lookup(path, query, project=None):
     for score, row in ranked:
         if row["project"] == project and score >= max(2, ranked[0][0] * 0.20):
             item = {k: row[k] for k in ("id", "title", "body", "kind", "reports", "source")}
+            tags = kb.matched_tags(row, query)
+            if tags:
+                item["tags"] = tags
             result.append(item)
         if len(result) == 3:
             break

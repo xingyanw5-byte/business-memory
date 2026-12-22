@@ -82,7 +82,7 @@ Relevant facts may enter model context. Avoid sensitive information, internal ac
 
 ## Upgrade, disable or remove
 
-For unmodified v0.1, v0.2 or v0.3 installations run `python -X utf8 install.py --upgrade --auto` from the new package. Omit `--auto` to keep existing settings. The installer backs up old program files under `business-memory-backups/` in your Codex home. Back up personal data separately. Existing category names from Chinese releases are recognized without rewriting your database. Export again for an English snapshot. To switch existing Chinese global instructions to English, disable and re-enable automatic mode.
+For unmodified v0.1, v0.2, v0.3 or v0.4.0 installations run `python -X utf8 install.py --upgrade --auto` from the new package. Omit `--auto` to keep existing settings. The installer backs up old program files under `business-memory-backups/` in your Codex home. Back up personal data separately. Existing category names from Chinese releases are recognized without rewriting your database. Export again for an English snapshot. To switch existing Chinese global instructions to English, disable and re-enable automatic mode.
 
 To disable automatic mode choose 4 and start a new session. Only the managed section is removed. Option 2 alone does not disable automatic mode.
 
